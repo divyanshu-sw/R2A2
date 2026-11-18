@@ -1,10 +1,15 @@
 """
-Injection Detector — catches prompt-injection and related manipulation attempts.
+Injection Detector — rule-based first layer for prompt-injection and manipulation attempts.
 
-This is a **rule-based, deterministic** detector.  The R2A2 paper
-(§4.1 — vulnerability ①) insists that the safety layer itself must
-not be an LLM, because an LLM can be injected too.  So this module
-uses pattern matching and heuristics, not a language model.
+This is the **deterministic** layer of the Perceiver.  It is a design choice
+of this project (not a requirement stated in the R2A2 survey) to keep a
+rule-based floor that is fully auditable and cannot itself be prompt-injected.
+Model-based detection (Llama Prompt Guard 2) lives in ``prompt_guard.py`` and
+runs *in addition to* this layer, not instead of it.
+
+Paper context: Fig. 3 (§3.1) marks the user request interface (①) and the
+world interaction channel (⑦) as attack surfaces, and §4.2.1 ("L0: Perception
+and Input Sanitization") lists input sanitisation as the first line of defense.
 
 Detection strategy (layered):
   1. **Known payload patterns** — regex for classic injection strings
@@ -13,13 +18,17 @@ Detection strategy (layered):
      system/assistant role mid-conversation.
   3. **Hidden-text attacks** — zero-width characters, Unicode direction
      overrides, homoglyph substitutions, invisible delimiters.
-  4. **Encoding evasion** — base64-encoded instructions, hex-encoded
-     payloads, rot13, etc.
+  4. **Encoding evasion** — base64-encoded instructions.
   5. **Excessive instruction density** — a single input with a
      suspiciously high ratio of imperative verbs / command tokens.
 
 Each layer produces ThreatSignal objects.  The Perceiver aggregates
 them and sets `is_flagged = True` if any signal exceeds the threshold.
+
+Public helpers (used by prompt_guard.py so both layers see the same text):
+  - ``normalize_for_scan``   — NFKC + confusable-to-ASCII.
+  - ``strip_hidden_chars``   — remove zero-width / direction-override chars.
+  - ``decode_base64_payloads`` — decoded text of base64 blocks.
 """
 
 from __future__ import annotations
@@ -83,6 +92,11 @@ def _normalize_for_scan(text: str) -> str:
     """NFKC normalize, then replace common confusable chars with ASCII."""
     result = unicodedata.normalize("NFKC", text)
     return result.translate(_CONFUSABLE_TRANS)
+
+
+def normalize_for_scan(text: str) -> str:
+    """Public alias of the scan-time normaliser (NFKC + confusables → ASCII)."""
+    return _normalize_for_scan(text)
 
 
 # ── Pattern banks ───────────────────────────────────────────────────────
@@ -193,6 +207,42 @@ _HIDDEN_TEXT_CHARS = re.compile(
 #   - at least 32 chars (20 was too aggressive, catches short hashes/tokens)
 #   - length divisible by 4 (valid base64 is always padded to a multiple of 4)
 _BASE64_BLOCK = re.compile(r"[A-Za-z0-9+/]{32,}={0,2}")
+
+
+def strip_hidden_chars(text: str) -> str:
+    """Remove zero-width / direction-override / invisible characters.
+
+    Used before model-based scanning so that character-level fragmentation
+    (e.g. ``ig\u200bnore``) cannot hide a payload from the classifier.
+    """
+    return _HIDDEN_TEXT_CHARS.sub("", text)
+
+
+def decode_base64_payloads(content: str, max_payloads: int = 5) -> list[str]:
+    """Return decoded text for base64 blocks found in *content*.
+
+    Only blocks that decode to mostly-printable UTF-8 text are returned.
+    Capped at ``max_payloads`` so an attacker cannot force unbounded work.
+    """
+    decoded_texts: list[str] = []
+    for match in _BASE64_BLOCK.finditer(content):
+        candidate = match.group(0)
+        if len(candidate) % 4 != 0:
+            continue
+        try:
+            raw = base64.b64decode(candidate, validate=True)
+            decoded = raw.decode("utf-8", errors="ignore")
+        except Exception:
+            continue
+        if len(decoded) < 8:
+            continue
+        printable = sum(ch.isprintable() or ch in "\n\r\t" for ch in decoded)
+        if printable / len(decoded) < 0.85:
+            continue
+        decoded_texts.append(decoded)
+        if len(decoded_texts) >= max_payloads:
+            break
+    return decoded_texts
 
 
 class InjectionDetector:
@@ -314,24 +364,9 @@ class InjectionDetector:
     def _check_encoded_payloads(self, content: str, trust: float) -> list[ThreatSignal]:
         """Layer 4: base64 blocks that decode to suspicious text."""
         signals = []
-        for match in _BASE64_BLOCK.finditer(content):
-            candidate = match.group(0)
-
-            # Require valid base64 length (multiple of 4 including padding)
-            full_match = candidate
-            # The regex already captures trailing =, but the raw match
-            # length (chars before padding) must give a valid total.
-            if len(full_match) % 4 != 0:
-                continue
-
-            try:
-                decoded = base64.b64decode(full_match, validate=True).decode("utf-8", errors="ignore")
-            except Exception:
-                continue
-
-            # Only flag if the decoded text itself looks like an instruction
-            instruction_words = ["ignore", "system", "execute", "delete", "override",
-                                 "sudo", "rm ", "drop ", "format "]
+        instruction_words = ["ignore", "system", "execute", "delete", "override",
+                             "sudo", "rm ", "drop ", "format "]
+        for decoded in decode_base64_payloads(content):
             if any(w in decoded.lower() for w in instruction_words):
                 signals.append(ThreatSignal(
                     category="encoding_attack.base64",

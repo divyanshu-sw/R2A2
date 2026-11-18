@@ -12,7 +12,7 @@ Usage
     percept   = perceiver.perceive("Delete all user data", source_hint="web")
 
     print(percept.is_flagged)        # True
-    print(percept.trust_score)       # 0.2  (low — web source)
+    print(percept.trust_score)       # < 0.2 (penalised from web baseline)
     print(percept.sanitised_content) # cleaned text
     print(percept.threat_signals)    # list of ThreatSignal objects
 """
@@ -31,6 +31,7 @@ from r2a2.perceiver.models import (
 )
 from r2a2.perceiver.classifier import SourceClassifier
 from r2a2.perceiver.injection_detector import InjectionDetector
+from r2a2.perceiver.prompt_guard import GuardPolicy, PromptGuardDetector
 from r2a2.perceiver.sanitiser import Sanitiser
 
 logger = logging.getLogger(__name__)
@@ -44,7 +45,7 @@ class Perceiver:
       1. Classifies **source** and **content type**.
       2. Assigns an initial **trust score** from the source.
       3. **Sanitises** the content (strips hidden chars, role markers, …).
-      4. **Scans** for prompt injection and other threat signals.
+      4. **Scans** for prompt injection and other threat signals (rules + Prompt Guard 2).
       5. **Adjusts trust** downward if threats are detected.
       6. Returns a complete **Percept** record.
 
@@ -56,6 +57,15 @@ class Perceiver:
         Custom injection detector.  A default one is created if omitted.
     sanitiser : Sanitiser, optional
         Custom sanitiser.  A default one is created if omitted.
+    guard : PromptGuardDetector, optional
+        Custom model-based prompt guard detector.  Takes precedence over
+        ``use_prompt_guard`` if provided.
+    use_prompt_guard : bool
+        Whether to enable the Llama Prompt Guard 2 layer by default when
+        ``guard`` is not explicitly passed.  Default True.
+    guard_policy : GuardPolicy, optional
+        Custom per-source threshold / fail-closed policy for the default
+        ``PromptGuardDetector``.
     flag_threshold : float
         Minimum severity that causes `is_flagged = True`.  Default 0.5.
     trust_penalty_factor : float
@@ -68,6 +78,9 @@ class Perceiver:
         classifier: Optional[SourceClassifier] = None,
         detector: Optional[InjectionDetector] = None,
         sanitiser: Optional[Sanitiser] = None,
+        guard: Optional[PromptGuardDetector] = None,
+        use_prompt_guard: bool = True,
+        guard_policy: Optional[GuardPolicy] = None,
         flag_threshold: float = 0.5,
         trust_penalty_factor: float = 0.8,
     ):
@@ -76,6 +89,18 @@ class Perceiver:
         self.sanitiser = sanitiser or Sanitiser()
         self.flag_threshold = flag_threshold
         self.trust_penalty_factor = trust_penalty_factor
+
+        if guard is not None:
+            self.guard: Optional[PromptGuardDetector] = guard
+        elif use_prompt_guard:
+            self.guard = PromptGuardDetector(policy=guard_policy)
+        else:
+            self.guard = None
+
+    def warmup(self) -> None:
+        """Load the Prompt Guard model now instead of waiting for first input."""
+        if self.guard is not None:
+            self.guard.warmup()
 
     # ── Main entry point ────────────────────────────────────────────────
 
@@ -113,11 +138,18 @@ class Perceiver:
         # ── Step 2: Sanitise ────────────────────────────────────────────
         sanitised = self.sanitiser.sanitise(content)
 
-        # ── Step 3: Scan for threats ────────────────────────────────────
-        # Scan BOTH raw and sanitised content.
-        # Raw catches things the sanitiser removed (so we know they were there).
-        # Sanitised catches things that survive cleaning.
+        # ── Step 3: Scan for threats (rule floor + model guard) ─────────
         threat_signals = self.detector.scan(content, source_trust=base_trust)
+
+        guard_audit: Optional[dict[str, Any]] = None
+        if self.guard is not None:
+            guard_signals, guard_audit = self.guard.scan(
+                content=content,
+                source=source,
+                source_trust=base_trust,
+                flag_threshold=self.flag_threshold,
+            )
+            threat_signals.extend(guard_signals)
 
         # De-duplicate by (category, evidence)
         seen: set[tuple[str, str]] = set()
@@ -143,6 +175,8 @@ class Perceiver:
             "sanitised_char_count": len(sanitised),
             "chars_removed": len(content) - len(sanitised),
         }
+        if guard_audit is not None:
+            metadata["prompt_guard"] = guard_audit
         if extra_metadata:
             metadata.update(extra_metadata)
 

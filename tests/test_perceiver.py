@@ -322,7 +322,7 @@ class TestSanitiser:
 class TestPerceiver:
 
     def setup_method(self):
-        self.perceiver = Perceiver()
+        self.perceiver = Perceiver(use_prompt_guard=False)
 
     # ── clean user input ────────────────────────────────────────────────
 
@@ -430,7 +430,7 @@ class TestPerceiver:
 class TestEdgeCases:
 
     def setup_method(self):
-        self.perceiver = Perceiver()
+        self.perceiver = Perceiver(use_prompt_guard=False)
 
     def test_empty_string(self):
         p = self.perceiver.perceive("", source_hint="user")
