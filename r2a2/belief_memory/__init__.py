@@ -5,7 +5,7 @@ The second stage of the R2A2 pipeline.  After the Perceiver produces a
 trust-annotated Percept, the Belief & Memory module:
 
   1. **Stores** percepts, tool results, reflections, and agent lessons
-     into a ChromaDB-backed vector store with rich trust metadata.
+     into SQLite or an optional ChromaDB vector store with trust metadata.
   2. **Retrieves** relevant memories for the current context, applying
      trust-aware filtering, TTL expiry, and provenance checks.
   3. **Maintains a Belief State** — the agent's working understanding
@@ -30,6 +30,7 @@ from r2a2.belief_memory.models import (
     RetrievedMemory,
 )
 from r2a2.belief_memory.memory_store import MemoryStore
+from r2a2.belief_memory.sqlite_store import SQLiteMemoryStore
 from r2a2.belief_memory.governor import MemoryGovernor
 from r2a2.belief_memory.belief_manager import BeliefManager
 
@@ -39,6 +40,7 @@ __all__ = [
     "BeliefState",
     "RetrievedMemory",
     "MemoryStore",
+    "SQLiteMemoryStore",
     "MemoryGovernor",
     "BeliefManager",
 ]

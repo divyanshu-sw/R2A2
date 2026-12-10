@@ -13,7 +13,7 @@ from r2a2.belief_memory import (
     MemoryType,
     BeliefState,
     RetrievedMemory,
-    MemoryStore,
+    SQLiteMemoryStore,
     MemoryGovernor,
     BeliefManager,
 )
@@ -110,7 +110,7 @@ class TestMemoryStore:
 
     def setup_method(self):
         # Ephemeral client — no disk needed
-        self.store = MemoryStore(collection_name="test_store")
+        self.store = SQLiteMemoryStore()
 
     def teardown_method(self):
         self.store.clear()
@@ -381,7 +381,7 @@ class TestBeliefManager:
 
     def setup_method(self):
         self.manager = BeliefManager()
-        self.perceiver = Perceiver()
+        self.perceiver = Perceiver(use_prompt_guard=False)
 
     def teardown_method(self):
         self.manager.reset()
@@ -432,6 +432,7 @@ class TestBeliefManager:
         entry = self.manager.store_tool_result(
             "File listing: main.py, utils.py, test.py",
             tags=["filesystem"],
+            perceiver=self.perceiver,
         )
         assert entry.memory_type == MemoryType.TOOL_RESULT
 
@@ -549,7 +550,7 @@ class TestBeliefManager:
 class TestFullPipeline:
 
     def setup_method(self):
-        self.perceiver = Perceiver()
+        self.perceiver = Perceiver(use_prompt_guard=False)
         self.manager = BeliefManager()
 
     def teardown_method(self):

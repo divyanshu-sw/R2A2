@@ -182,6 +182,8 @@ class MemoryGovernor:
                 flags.append("unverified_reflection")
 
             # Policy 6: flag low trust
+            if entry.metadata.get("is_flagged"):
+                flags.append("flagged_input")
             if effective_trust < self.min_trust_for_action:
                 flags.append("low_trust")
 

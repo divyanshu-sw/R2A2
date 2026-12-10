@@ -1,12 +1,25 @@
 [project]
 name = "r2a2"
-version = "0.1.0"
-description = "R2A2 — Risk-Aware Reasoning for Autonomous Agents"
+version = "0.2.0"
+description = "Reflective Risk-Aware Agent Architecture: a model-independent research prototype"
 requires-python = ">=3.10"
 dependencies = []
 
 [project.optional-dependencies]
 dev = ["pytest>=7.0"]
+memory = ["chromadb>=0.5,<2"]
+guard = ["torch>=2.2", "transformers>=4.51,<5", "sentencepiece>=0.2"]
+
+[project.scripts]
+r2a2 = "r2a2.cli:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["r2a2*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["integration: optional ChromaDB integration (may download embeddings)"]

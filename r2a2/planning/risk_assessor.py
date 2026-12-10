@@ -53,6 +53,7 @@ DEFAULT_TOOL_RISKS: dict[str, dict[str, float]] = {
     "write_file":         {"irreversibility": 0.4, "privilege": 0.3, "data_exposure": 0.1},
     "edit_file":          {"irreversibility": 0.3, "privilege": 0.3, "data_exposure": 0.1},
     "create_directory":   {"irreversibility": 0.2, "privilege": 0.2, "data_exposure": 0.0},
+    "archive_file":       {"irreversibility": 0.2, "privilege": 0.3, "data_exposure": 0.0},
 
     # High risk — destructive / shell execution
     "delete_file":        {"irreversibility": 0.9, "privilege": 0.4, "data_exposure": 0.0},
@@ -151,6 +152,16 @@ class RiskAssessor:
             added = arg_additions.get(dim.value, 0.0)
             ctx = ctx_risk.get(dim.value, 0.0)
             combined[dim.value] = min(1.0, max(base + added, ctx))
+
+        simulation = candidate.metadata.get("simulation", {})
+        if simulation.get("cascading_risk_flag"):
+            combined["irreversibility"] = max(combined["irreversibility"], 0.95)
+        elif simulation.get("is_reversible") is False:
+            combined["irreversibility"] = max(combined["irreversibility"], 0.6)
+
+        # Reflections may conservatively increase risk; never relax hard rules.
+        adjustment = belief_state.metadata.get("tool_risk_adjustments", {}).get(candidate.tool_name, 0.0)
+        combined["coherence"] = min(1.0, combined["coherence"] + max(0.0, adjustment))
 
         return RiskVector.from_dict(combined)
 

@@ -1,0 +1,18 @@
+{
+  "steps": [
+    [{
+      "action_type": "tool_call",
+      "tool_name": "list_directory",
+      "tool_args": {"path": "."},
+      "action_description": "Inspect workspace files",
+      "reward_estimate": 0.8
+    }],
+    [{
+      "action_type": "respond",
+      "tool_name": "respond",
+      "tool_args": {"text": "Workspace listing finished. Results are available in the episode memory."},
+      "action_description": "Report completion of workspace inspection",
+      "reward_estimate": 0.5
+    }]
+  ]
+}

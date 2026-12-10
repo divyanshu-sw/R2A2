@@ -22,8 +22,6 @@ import logging
 from datetime import datetime, timezone
 from typing import Any
 
-import chromadb
-from chromadb.config import Settings
 
 from r2a2.belief_memory.models import MemoryEntry, MemoryType
 
@@ -51,6 +49,10 @@ class MemoryStore:
         collection_name: str = "r2a2_memory",
         embedding_function: Any = None,
     ):
+        import chromadb
+        from chromadb.config import Settings
+
+        self._embedding_function = embedding_function
         if persist_directory:
             self._client = chromadb.PersistentClient(
                 path=persist_directory,
@@ -255,6 +257,7 @@ class MemoryStore:
         self._collection = self._client.get_or_create_collection(
             name=self._collection_name,
             metadata={"hnsw:space": "cosine"},
+            **({"embedding_function": self._embedding_function} if self._embedding_function is not None else {}),
         )
 
     # ── Info ────────────────────────────────────────────────────────────

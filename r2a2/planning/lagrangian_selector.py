@@ -25,6 +25,7 @@ How it behaves:
 from __future__ import annotations
 
 import logging
+import math
 from typing import Any
 
 from r2a2.planning.models import (
@@ -55,10 +56,14 @@ class LagrangianSelector:
         dual_learning_rate: float = DEFAULT_LEARNING_RATE,
         initial_lambda: list[float] | None = None,
     ):
+        if not math.isfinite(dual_learning_rate) or dual_learning_rate <= 0:
+            raise ValueError("dual_learning_rate must be positive and finite")
         self.eta = dual_learning_rate
         if initial_lambda is not None:
             if len(initial_lambda) != K_DIMENSIONS:
                 raise ValueError(f"initial_lambda must have length {K_DIMENSIONS}")
+            if any(not math.isfinite(x) for x in initial_lambda):
+                raise ValueError("Initial penalties must be finite")
             self._lambda = [max(0.0, float(x)) for x in initial_lambda]
         else:
             self._lambda = [0.0] * K_DIMENSIONS
@@ -163,6 +168,10 @@ class LagrangianSelector:
         Formula (Paper Eq. 5):
           λ_{k, t+1} = max(0, λ_{k, t} + η * (c_k - d_k))
         """
+        if len(chosen_costs) != K_DIMENSIONS or len(risk_budget) != K_DIMENSIONS:
+            raise ValueError("Costs and budgets must have five dimensions")
+        if any(not math.isfinite(x) or x < 0 for x in [*chosen_costs, *risk_budget]):
+            raise ValueError("Costs and budgets must be nonnegative and finite")
         old_lambda = list(self._lambda)
         new_lambda = []
 

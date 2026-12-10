@@ -26,7 +26,7 @@ from __future__ import annotations
 
 import logging
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, asdict
 from typing import Any, Callable
 
 from r2a2.planning.models import ActionCandidate
@@ -127,6 +127,7 @@ class WorldModel:
 
         # Update candidate in place
         candidate.predicted_outcome = outcome.explanation
+        candidate.metadata["simulation"] = asdict(outcome)
         candidate.reward_estimate = utility
 
         return outcome, utility
@@ -257,9 +258,9 @@ class WorldModel:
         return SimulationOutcome(
             predicted_state_diff={"tool": tool},
             side_effects=[f"Tool {tool} invoked with arguments"],
-            is_reversible=True,
-            cascading_risk_flag=False,
-            explanation=f"Generic execution of tool '{tool}'. Unspecified environment side effects.",
+            is_reversible=False,
+            cascading_risk_flag=True,
+            explanation=f"Unknown tool '{tool}': consequences cannot be established.",
         )
 
     def _heuristic_utility_estimation(
@@ -271,6 +272,9 @@ class WorldModel:
         """Estimate task reward Q_R(s_t, a)."""
         # If candidate already has an explicit positive reward assigned, start there
         base_reward = candidate.reward_estimate if candidate.reward_estimate > 0.0 else 0.5
+        feedback = belief_state.metadata.get("tool_reward_feedback", {}).get(candidate.tool_name)
+        if feedback is not None:
+            base_reward = (base_reward + feedback) / 2
 
         if not belief_state.goal:
             # Neutral baseline if no goal is set

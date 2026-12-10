@@ -1,11 +1,12 @@
 """
-R2A2 — Risk-Aware Reasoning for Autonomous Agents
+R2A2 - Reflective Risk-Aware Agent Architecture
 
 A practical implementation of the R2A2 framework described in
-"R2A2: Bridging the Gap Between Risk-Aware Reasoning and Autonomous Agents".
+"A Survey on Autonomy-Induced Security Risks in Large Model-Based Agents"
+(Section 4.3).
 
-This package builds a LangGraph-based agent with built-in risk estimation,
-constrained action selection, memory governance, and introspective reflection.
+This model-independent prototype provides bounded execution, risk estimation,
+constrained action selection, memory governance, and grounded reflection.
 """
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"

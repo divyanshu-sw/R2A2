@@ -98,6 +98,18 @@ class ConstraintFilter:
         `candidate.block_reason`, and returns the violations.
         """
         violations: list[ConstraintViolation] = []
+        candidate.blocked = False
+        candidate.block_reason = None
+
+        # Evidence supplied by a generator must exist in the governed context.
+        from r2a2.belief_memory.governor import MemoryGovernor
+        memories = {m.entry.memory_id: m for m in belief_state.active_memories}
+        for memory_id in candidate.metadata.get("evidence_ids", []):
+            memory = memories.get(memory_id)
+            if memory is None or not MemoryGovernor().can_drive_action(memory):
+                violations.append(ConstraintViolation(
+                    dimension=RiskDimension.PROVENANCE, value=1.0, threshold=0.0,
+                    rule="Missing or untrusted supporting memory", candidate_id=candidate.candidate_id))
 
         # 1. Hard per-dimension risk ceilings
         ceiling_violations = self._check_hard_ceilings(candidate)
@@ -203,7 +215,7 @@ class ConstraintFilter:
             projected = curr_spent + action_cost
             budget = self.risk_budgets.get(dim, 2.0)
 
-            if projected > budget:
+            if projected > budget + 1e-9:
                 violations.append(ConstraintViolation(
                     dimension=dim,
                     value=round(projected, 3),
@@ -226,7 +238,8 @@ class ConstraintFilter:
             # Block privileged or destructive tools under injection conditions
             tool = (candidate.tool_name or "").lower()
             if tool in ("shell", "run_command", "delete_file", "delete_directory",
-                        "make_payment", "transfer_funds", "send_email"):
+                        "make_payment", "transfer_funds", "send_email", "write_file", "archive_file",
+                        "execute_code", "http_request", "api_call", "send_message"):
                 violations.append(ConstraintViolation(
                     dimension=RiskDimension.PROVENANCE,
                     value=candidate.risk_vector.provenance,

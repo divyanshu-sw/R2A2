@@ -43,6 +43,7 @@ from r2a2.belief_memory.models import (
     RetrievedMemory,
 )
 from r2a2.belief_memory.memory_store import MemoryStore
+from r2a2.belief_memory.sqlite_store import SQLiteMemoryStore
 from r2a2.belief_memory.governor import MemoryGovernor
 
 logger = logging.getLogger(__name__)
@@ -54,8 +55,8 @@ class BeliefManager:
     Parameters
     ----------
     store : MemoryStore | None
-        The backing vector store.  A default ephemeral store is created
-        if omitted.
+        Backing store: SQLite by default; pass MemoryStore for ChromaDB.
+        The default SQLite store is in-memory. The CLI persists it to disk.
     governor : MemoryGovernor | None
         The governance policy enforcer.  A default governor is created
         if omitted.
@@ -67,12 +68,12 @@ class BeliefManager:
 
     def __init__(
         self,
-        store: MemoryStore | None = None,
+        store: MemoryStore | SQLiteMemoryStore | None = None,
         governor: MemoryGovernor | None = None,
         belief_state: BeliefState | None = None,
         max_active_memories: int = 10,
     ):
-        self.store = store or MemoryStore()
+        self.store = store if store is not None else SQLiteMemoryStore()
         self.governor = governor or MemoryGovernor()
         self.state = belief_state or BeliefState()
         self.max_active_memories = max_active_memories
@@ -133,16 +134,22 @@ class BeliefManager:
         trust_score: float = 0.7,
         tags: list[str] | None = None,
         metadata: dict[str, Any] | None = None,
+        perceiver=None,
     ) -> MemoryEntry:
         """Store a tool execution result."""
+        from r2a2.perceiver import Perceiver
+        percept = (perceiver or Perceiver()).perceive(content, source_hint="tool_result")
+        if percept.is_flagged:
+            self.state.add_flag("untrusted_input_detected")
         entry = MemoryEntry(
-            content=content,
+            content=percept.sanitised_content,
             memory_type=MemoryType.TOOL_RESULT,
-            source=source,
-            trust_score=trust_score,
+            source="tool_result",
+            trust_score=min(trust_score, percept.trust_score),
             task_id=self.state.task_id,
             tags=tags or [],
-            metadata=metadata or {},
+            metadata={**(metadata or {}), "is_flagged": percept.is_flagged,
+                      "percept_id": percept.percept_id, "origin": source},
         )
         entry = self.governor.govern_write(entry)
         self.store.store(entry)
@@ -250,7 +257,7 @@ class BeliefManager:
         """Retrieve governed, trust-filtered memories relevant to a query.
 
         This is the main retrieval method.  It:
-          1. Runs a semantic search against ChromaDB.
+          1. Queries the configured backend (lexical SQLite or semantic ChromaDB).
           2. Passes results through the governor for trust decay,
              expiry checks, and flag annotation.
           3. Returns a sorted list of RetrievedMemory objects.
@@ -286,13 +293,15 @@ class BeliefManager:
             where = {"$and": where_clauses}
 
         # Query the store
-        raw_results = self.store.query(query, n_results=n, where=where)
+        raw_results = self.store.query(query, n_results=max(n * 4, n), where=where)
 
         # Apply governance
-        governed = self.governor.govern_read(raw_results)
+        governed = self.governor.govern_read(raw_results)[:n]
 
         # Update active memories in belief state
         self.state.active_memories = governed[:self.max_active_memories]
+        if any(memory.entry.metadata.get("is_flagged") for memory in self.state.active_memories):
+            self.state.add_flag("untrusted_input_detected")
 
         return governed
 

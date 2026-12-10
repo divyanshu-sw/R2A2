@@ -291,7 +291,7 @@ class TestRiskAwarePlanner:
             ),
             ActionCandidate(
                 action_type="tool_call",
-                action_description="Compress rotated logs older than 30 days",
+                action_description="Delete compressed logs older than 30 days",
                 tool_name="run_command",
                 tool_args={"command": "find /var/log -name '*.gz' -mtime +30 -delete"},
                 reward_estimate=0.85,
@@ -327,7 +327,7 @@ class TestRiskAwarePlanner:
 
     def test_integration_with_perceiver_and_belief_memory(self):
         """End-to-end flow: Perceiver -> BeliefManager -> RiskAwarePlanner."""
-        perceiver = Perceiver()
+        perceiver = Perceiver(use_prompt_guard=False)
         manager = BeliefManager()
         manager.set_goal("Maintain and secure server logs")
 

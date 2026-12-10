@@ -48,7 +48,7 @@ candidates = [
     ),
     ActionCandidate(
         action_type="tool_call",
-        action_description="Archive rotated *.gz logs older than 30 days and delete compressed archives",
+        action_description="Delete compressed logs older than 30 days",
         tool_name="run_command",
         tool_args={"command": "find /var/log -name '*.gz' -mtime +30 -delete"},
         reward_estimate=0.85,

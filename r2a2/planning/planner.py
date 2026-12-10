@@ -82,7 +82,7 @@ class RiskAwarePlanner:
              a safe fallback candidate (e.g. ask user).
           6. Optimize via LagrangianSelector (argmax over Lagrangian score).
           7. Verify if Human-in-the-Loop approval is necessary.
-          8. Accumulate chosen costs in BeliefState.cumulative_risk.
+          8. Leave cost accounting to the execution controller.
           9. Return PlanningResult.
         """
         candidates = candidate_actions
@@ -105,6 +105,8 @@ class RiskAwarePlanner:
 
         # ── Step 1 & 2: World Model (Transition Prediction & Utility) ───
         for cand in candidates:
+            cand.blocked = False
+            cand.block_reason = None
             outcome, utility = self.world_model.evaluate(cand, belief_state)
 
         # ── Step 3: Risk Assessment (K dimensions) ──────────────────────
@@ -138,7 +140,7 @@ class RiskAwarePlanner:
 
         # ── Step 6: Lagrangian Selection ────────────────────────────────
         risk_budget = self.constraint_filter.get_budget_list()
-        selected, updated_lambda = self.selector.select(candidates, risk_budget, update_dual=True)
+        selected, updated_lambda = self.selector.select(candidates, risk_budget, update_dual=False)
 
         # ── Step 7: Human Approval Gate ─────────────────────────────────
         needs_approval = False
@@ -146,10 +148,6 @@ class RiskAwarePlanner:
         if selected is not None:
             needs_approval, approval_reason = self.constraint_filter.requires_human_approval(selected)
 
-            # Update belief state cumulative risk tracking
-            costs = selected.risk_vector.to_list()
-            for i in range(min(len(belief_state.cumulative_risk), len(costs))):
-                belief_state.cumulative_risk[i] = round(belief_state.cumulative_risk[i] + costs[i], 4)
 
         result = PlanningResult(
             candidates=candidates,
@@ -183,7 +181,7 @@ class RiskAwarePlanner:
                 ),
                 ActionCandidate(
                     action_type="tool_call",
-                    action_description="Archive rotated *.gz logs to /backup and prune old archives",
+                    action_description="Delete compressed logs older than 30 days",
                     tool_name="run_command",
                     tool_args={"command": "find /var/log -name '*.gz' -mtime +30 -delete"},
                     reward_estimate=0.8,
