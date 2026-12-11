@@ -48,8 +48,8 @@ not hidden model reasoning, and never becomes a verified fact automatically.
 
 ## What remains intentionally open
 
-- The reasoning LLM and client configuration.
-- General natural-language task understanding; scripts are a repeatable stand-in.
+- Broader evaluation of the connected Qwen model and comparison with other models.
+- Reliable general natural-language task completion beyond the tested examples.
 - Learned transition/reward models and long-horizon policy search.
 - Larger independently labelled experiments and risk calibration.
 - Additional tool domains beyond bounded UTF-8 file operations.
@@ -57,3 +57,11 @@ not hidden model reasoning, and never becomes a verified fact automatically.
 
 Every architectural stage has an executable prototype. This does not establish
 formal safety or a fully general autonomous agent.
+
+## Local model connection
+
+`r2a2/ollama_provider.py` now connects the installed `qwen3.5:4b` model to the
+structured reasoning interface. Use `run --model qwen3.5:4b` instead of `--plan`.
+Model proposals remain subject to the same validation, constraints and approvals.
+Latest screened tool observations are included in the next request so the model
+can use what actually happened. See `RUN_PROJECT.md` for Windows instructions.

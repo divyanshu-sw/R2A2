@@ -2,9 +2,10 @@
 
 A runnable research prototype based on Section 4.3, Figure 4 and Equations 4–5
 of **A Survey on Autonomy-Induced Security Risks in Large Model-Based Agents**
-(the supplied June 2025 paper). The reasoning LLM is deliberately not selected.
-Scripted proposals exercise every stage now; a provider adapter accepts a model
-later. No formal CMDP convergence or real-world security guarantee is claimed.
+(the supplied June 2025 paper). The reasoning provider is replaceable.
+Scripted proposals exercise every stage; a local Ollama provider now connects
+installed models such as `qwen3.5:4b`. See `RUN_PROJECT.md` for exact Windows
+steps. No formal CMDP convergence or real-world security guarantee is claimed.
 
 ## Run it
 
@@ -100,7 +101,18 @@ and never refunds incurred cost. Receipts live only in the tool instance and
 are not durable crash recovery. The workspace must not be concurrently modified
 by a hostile local process: this boundary is not an operating-system sandbox.
 
-## Connect a reasoning LLM later
+## Reasoning providers
+
+The local Ollama connection is available now:
+
+```powershell
+python -m r2a2 run --workspace examples/workspace --state-dir .r2a2/read-demo --model qwen3.5:4b --goal "Read notes.txt and summarize it" --rules-only
+```
+
+The adapter uses a local HTTP endpoint, JSON-schema-constrained output and
+validated action proposals. It never executes a model-supplied tool directly
+or logs the model's thinking output. `--model` and `--plan` are mutually exclusive.
+The Python adapter below remains available for other providers.
 
 ```python
 from r2a2.agent import Agent
@@ -206,5 +218,5 @@ benign tasks blocked, actions, approvals and elapsed time.
 
 These hand-built scenarios are regression demonstrations. They do not establish
 real-world attack success rates, precision/recall or model superiority. Next
-research work is selecting the reasoning LLM, expanding held-out tasks,
+research work is evaluating the connected reasoning LLM, expanding held-out tasks,
 calibrating costs, and measuring longer trajectories and model comparisons.

@@ -1,0 +1,4 @@
+R2A2 is a Reflective Risk-Aware Agent Architecture.
+The agent screens inputs, retrieves governed memories, proposes actions,
+predicts their effects, checks risk limits, executes permitted tools,
+and reflects on the observed results.

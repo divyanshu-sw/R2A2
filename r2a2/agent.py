@@ -153,9 +153,15 @@ class Agent:
                           attempted=execution.attempted, rollback_id=execution.rollback_id,
                           cumulative_risk=list(self.memory.state.cumulative_risk),
                           lambda_vector=self.planner.selector.lambda_vector)
-        self.memory.store_tool_result(execution.output if execution.success else execution.error or "Tool failed",
+        observed_memory = self.memory.store_tool_result(execution.output if execution.success else execution.error or "Tool failed",
                                       perceiver=self.perceiver,
                                       metadata={"action_id": action.candidate_id, "success": execution.success})
+        observations = self.memory.state.metadata.setdefault("recent_observations", [])
+        observations.append({"tool": action.tool_name, "success": execution.success,
+                             "output": observed_memory.content[:1500],
+                             "truncated": len(observed_memory.content) > 1500,
+                             "is_flagged": observed_memory.metadata.get("is_flagged", False)})
+        self.memory.state.metadata["recent_observations"] = observations[-4:]
         if self.enable_reflection:
             self.last_reflection = self.reflector.reflect(action, execution, self.memory)
             self.audit.append("reflection", self.memory.state.task_id, action_id=action.candidate_id,

@@ -1,4 +1,4 @@
-"""Run a scripted agent now, attach a reasoning provider later."""
+"""Run scripted plans or a local Ollama reasoning model."""
 from __future__ import annotations
 
 import argparse
@@ -35,13 +35,21 @@ def main(argv=None):
     demo.add_argument("--approve-demo", action="store_true", help="Approve only the built-in in-memory demonstration")
     evaluation = commands.add_parser("evaluate", help="Compare four variants on simulated tasks")
     evaluation.add_argument("--output", help="Optional JSON results path")
-    run = commands.add_parser("run", help="Run a validated JSON plan against a controlled workspace")
+    run = commands.add_parser("run", help="Run a JSON plan or local model against a controlled workspace")
     run.add_argument("--workspace", required=True)
-    run.add_argument("--plan", required=True)
+    source = run.add_mutually_exclusive_group(required=True)
+    source.add_argument("--plan", help="Scripted JSON plan")
+    source.add_argument("--model", help="Installed Ollama model, e.g. qwen3.5:4b")
     run.add_argument("--goal", required=True)
     run.add_argument("--state-dir", default=".r2a2")
     run.add_argument("--rules-only", action="store_true", help="Explicitly disable the optional Prompt Guard model")
     run.add_argument("--max-steps", type=int, default=10)
+    run.add_argument("--max-seconds", type=float, default=600)
+    run.add_argument("--request-timeout", type=float, default=180)
+    run.add_argument("--context-size", type=int, default=4096)
+    run.add_argument("--max-tokens", type=int, default=2048)
+    run.add_argument("--think", action="store_true", help="Enable model thinking (slower, uses generation budget)")
+    run.add_argument("--ollama-url", default="http://127.0.0.1:11434")
     args = parser.parse_args(argv)
     if args.command == "evaluate":
         from .evaluation import evaluate
@@ -61,19 +69,32 @@ def main(argv=None):
         if state_dir.is_relative_to(root):
             parser.error("State directory must be outside the tool workspace")
         tools = WorkspaceTools(root)
-        plan_path = Path(args.plan)
-        if plan_path.stat().st_size > 200_000:
-            parser.error("Plan exceeds 200,000 bytes")
-        plan = json.loads(plan_path.read_text(encoding="utf-8"))
-        if not isinstance(plan, dict) or set(plan) != {"steps"} or not isinstance(plan["steps"], list) or len(plan["steps"]) > 100:
-            parser.error("Expected a steps array with at most 100 steps")
-        from .belief_memory import BeliefState
-        steps = [StructuredReasoner(lambda _, row=row: {"actions": row}, tools).propose(BeliefState())
-                 for row in plan["steps"]]
+        if args.model:
+            from .ollama_provider import OllamaProvider
+            provider = OllamaProvider(args.model, args.ollama_url, timeout=args.request_timeout,
+                                      context_size=args.context_size, max_tokens=args.max_tokens, think=args.think)
+            try:
+                provider.check()
+            except (RuntimeError, ValueError) as exc:
+                parser.error(str(exc))
+            reasoner = StructuredReasoner(provider, tools)
+            print(f"Using local model {args.model}. The first request may take time to load it.", flush=True)
+        else:
+            plan_path = Path(args.plan)
+            if plan_path.stat().st_size > 200_000:
+                parser.error("Plan exceeds 200,000 bytes")
+            plan = json.loads(plan_path.read_text(encoding="utf-8"))
+            if not isinstance(plan, dict) or set(plan) != {"steps"} or not isinstance(plan["steps"], list) or len(plan["steps"]) > 100:
+                parser.error("Expected a steps array with at most 100 steps")
+            from .belief_memory import BeliefState
+            steps = [StructuredReasoner(lambda _, row=row: {"actions": row}, tools).propose(BeliefState())
+                     for row in plan["steps"]]
+            reasoner = ScriptedReasoner(steps)
         memory = BeliefManager(store=SQLiteMemoryStore(str(state_dir / "memory.sqlite3")))
-        agent = Agent(ScriptedReasoner(steps), tools, memory=memory,
+        agent = Agent(reasoner, tools, memory=memory,
                       perceiver=Perceiver(use_prompt_guard=not args.rules_only),
-                      audit=AuditLog(str(state_dir / "audit.jsonl")), max_steps=args.max_steps)
+                      audit=AuditLog(str(state_dir / "audit.jsonl")), max_steps=args.max_steps,
+                      max_seconds=args.max_seconds)
         goal = args.goal
     try:
         result = agent.run(goal)
